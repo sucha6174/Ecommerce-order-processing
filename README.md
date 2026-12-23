@@ -374,6 +374,7 @@ Ecommerce-order-processing/
 ├── .dockerignore
 ├── .env.example
 ├── .gitignore
+├── ARCHITECTURE.md
 ├── Dockerfile
 ├── docker-compose.yml
 ├── package.json
@@ -398,8 +399,10 @@ Copy `.env.example` to `.env` before running locally or when customizing credent
 | `PG_POOL_MIN` | Minimum idle pooled DB connections | `2` |
 | `PG_POOL_IDLE_TIMEOUT_MS` | Idle client eviction timeout (ms) | `30000` |
 | `PG_POOL_CONN_TIMEOUT_MS` | Pool acquire timeout (ms) | `5000` |
+| `PG_STATEMENT_TIMEOUT_MS` | Per-query PostgreSQL statement timeout (ms) | `15000` |
 | `PAYMENT_FAIL_THRESHOLD` | Mock payment decline limit | `10000` |
 | `PAYMENT_SIMULATED_DELAY_MS` | Simulated payment latency (ms) | `10` |
+| `ENABLE_PAYMENT_FAILURE_SIMULATION` | Enable `x-simulate-payment-failure` header (`false` in production) | `true` |
 | `LOG_LEVEL` | `debug`, `info`, `warn`, `error`, or `silent` | `info` |
 
 > Never commit `.env` or real production credentials.
@@ -458,21 +461,23 @@ npm run test:all
 
 ### What Is Tested
 
-- **Unit tests (19 tests):** Integer-cents currency math, input validation & line-item aggregation/sorting, mock payment threshold & failure flags, transaction commit/rollback orchestration, idempotency replay and conflict detection, idempotent cancellation.
-- **Integration tests (11 tests, real PostgreSQL):** Live `/health` check, seeded catalog & `submission.json` alignment, atomic order creation & DB row verification, nested `GET /api/orders/:orderId`, rollback on out-of-stock / partial multi-item / simulated payment failure, `Idempotency-Key` replay, direct DB `CHECK (stock >= 0)` enforcement, malformed JSON & 400/404 handling.
-- **Concurrency tests (4 tests, real PostgreSQL):** 10 simultaneous buyers racing for 3 units (exactly 3 succeed, 7 fail, final stock `0`), reverse-order multi-item orders (zero deadlocks), 5 simultaneous cancels (stock restored once), and 5 simultaneous `Idempotency-Key` POSTs (single order created).
+- **Unit tests (19 tests):** Integer-cents currency math, input validation & line-item aggregation/sorting, mock payment threshold & failure flags, transaction commit/rollback orchestration, idempotency replay and conflict detection (different user or different items), idempotent cancellation.
+- **Integration tests (17 tests, real PostgreSQL):** Live `/health` check, seeded catalog & `submission.json` alignment, atomic order creation & DB row verification, nested `GET /api/orders/:orderId`, filtered `GET /api/orders`, duplicate `productId` aggregation, rollback on out-of-stock / partial multi-item / simulated payment failure / `PAYMENT_FAIL_THRESHOLD` exceeded, `Idempotency-Key` replay & payload-mismatch `409`, direct DB `CHECK` / FK / `UNIQUE` enforcement, correlation ID sanitization, oversized payload `413`, and malformed JSON / 400 / 404 handling.
+- **Concurrency tests (5 tests, real PostgreSQL):** 10 simultaneous buyers racing for 3 units (exactly 3 succeed, 7 fail, final stock `0`), reverse-order multi-item orders (zero deadlocks), 5 simultaneous cancels (stock restored once), 5 simultaneous `Idempotency-Key` POSTs (single order created), and simultaneous order creation + cancellation on overlapping products (zero deadlocks, exact inventory conservation).
 
 ### Verified Test Summary
 
 ```text
-# tests 34
+# tests 41
 # suites 6
-# pass 34
+# pass 41
 # fail 0
-# duration_ms 2545.8964
+# duration_ms 3771.3107
 ```
 
 *(Note: Integration suites use `--test-concurrency=1` so test files do not mutate the same PostgreSQL tables simultaneously.)*
+
+For deep details on transaction boundaries, lock ordering, pool tuning, and security boundaries, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Error Handling Strategy
 

@@ -42,12 +42,14 @@ function mapPostgresError(err) {
 export function notFoundHandler(req, res) {
   res.status(404).json({
     error: 'NOT_FOUND',
-    message: `Route ${req.method} ${req.originalUrl} not found`,
+    message: `Route ${req.method} ${req.originalUrl.split('?')[0]} not found`,
   });
 }
 
-// eslint-disable-next-line no-unused-vars
-export function errorHandler(err, req, res, _next) {
+export function errorHandler(err, req, res, next) {
+  if (res.headersSent) {
+    return next(err);
+  }
   // Handle malformed JSON body from express.json()
   if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
     return res.status(400).json({

@@ -37,10 +37,34 @@ function formatOrderDetails(rows) {
   };
 }
 
-function buildReplayResponse(existingOrder, userId) {
+function itemsMatch(existingItems, requestedItems) {
+  if (existingItems.length !== requestedItems.length) {
+    return false;
+  }
+  const normalizedExisting = existingItems
+    .map((item) => ({
+      productId: item.product_id ?? item.productId,
+      quantity: item.quantity,
+    }))
+    .sort((a, b) => a.productId - b.productId);
+
+  return requestedItems.every(
+    (reqItem, index) =>
+      reqItem.productId === normalizedExisting[index].productId &&
+      reqItem.quantity === normalizedExisting[index].quantity
+  );
+}
+
+async function buildReplayResponse(orderRepo, client, existingOrder, userId, sortedItems) {
   if (existingOrder.user_id !== userId) {
     throw new ConflictError(
       'Idempotency-Key is already associated with a different user'
+    );
+  }
+  const existingItems = await orderRepo.findItemsByOrderId(client, existingOrder.id);
+  if (!itemsMatch(existingItems, sortedItems)) {
+    throw new ConflictError(
+      'Idempotency-Key was already used with different order items'
     );
   }
   return {
@@ -91,7 +115,7 @@ export function createOrderService({
                   correlation_id: correlationId,
                   order_id: existing.id,
                 });
-                return buildReplayResponse(existing, userId);
+                return buildReplayResponse(orderRepo, client, existing, userId, sortedItems);
               }
             }
 
@@ -212,7 +236,7 @@ export function createOrderService({
         ) {
           const existing = await orderRepo.findByIdempotencyKey(idempotencyKey);
           if (existing) {
-            return buildReplayResponse(existing, userId);
+            return buildReplayResponse(orderRepo, null, existing, userId, sortedItems);
           }
         }
         throw err;

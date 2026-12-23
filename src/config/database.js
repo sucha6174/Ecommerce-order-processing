@@ -124,6 +124,14 @@ export async function withTransaction(work, options = {}) {
         error_message: err.message,
       });
       await rollbackTransaction(client, txnId);
+    } else {
+      logger.error('TRANSACTION_COMMIT_ERROR', {
+        transaction_id: txnId,
+        operation,
+        duration_ms: Date.now() - startMs,
+        error_code: err.code,
+        error_message: err.message,
+      });
     }
     throw err;
   }

@@ -322,4 +322,173 @@ describe('E-commerce Order Processing API (PostgreSQL integration)', () => {
       .send('{invalid json');
     assert.equal(badJson.status, 400);
   });
+
+  it('rejects Idempotency-Key reuse when order items differ for the same user', async () => {
+    const productId = submission.testProducts.inStockProductId;
+    const key = `test-idem-mismatch-${Date.now()}`;
+
+    const first = await request(app)
+      .post('/api/orders')
+      .set('Idempotency-Key', key)
+      .send({
+        userId: submission.testUser.id,
+        items: [{ productId, quantity: 1 }],
+      });
+    assert.equal(first.status, 201);
+    createdOrderIds.push(first.body.orderId);
+
+    const mismatch = await request(app)
+      .post('/api/orders')
+      .set('Idempotency-Key', key)
+      .send({
+        userId: submission.testUser.id,
+        items: [{ productId, quantity: 2 }],
+      });
+    assert.equal(mismatch.status, 409);
+    assert.equal(mismatch.body.error, 'CONFLICT');
+  });
+
+  it('aggregates duplicate productId entries into one order_items row', async () => {
+    const productId = submission.testProducts.inStockProductId;
+    const res = await request(app)
+      .post('/api/orders')
+      .send({
+        userId: submission.testUser.id,
+        items: [
+          { productId, quantity: 1 },
+          { productId, quantity: 2 },
+        ],
+      });
+    assert.equal(res.status, 201);
+    createdOrderIds.push(res.body.orderId);
+
+    const items = await pool.query(
+      'SELECT product_id, quantity FROM order_items WHERE order_id = $1',
+      [res.body.orderId]
+    );
+    assert.equal(items.rowCount, 1);
+    assert.equal(items.rows[0].quantity, 3);
+  });
+
+  it('rolls back order when payment exceeds PAYMENT_FAIL_THRESHOLD', async () => {
+    const temp = await pool.query(
+      `INSERT INTO products (name, price, stock)
+       VALUES ($1, $2, $3)
+       RETURNING id`,
+      ['High Value Test Item', 15000.0, 2]
+    );
+    const highValueId = temp.rows[0].id;
+    try {
+      const countsBefore = (
+        await pool.query(`
+          SELECT
+            (SELECT COUNT(*)::int FROM orders) AS orders_count,
+            (SELECT COUNT(*)::int FROM order_items) AS items_count,
+            (SELECT COUNT(*)::int FROM payments) AS payments_count
+        `)
+      ).rows[0];
+
+      const res = await request(app)
+        .post('/api/orders')
+        .send({
+          userId: submission.testUser.id,
+          items: [{ productId: highValueId, quantity: 1 }],
+        });
+      assert.equal(res.status, 402);
+      assert.equal(res.body.error, 'PAYMENT_FAILED');
+
+      const stockAfter = (
+        await pool.query('SELECT stock FROM products WHERE id = $1', [highValueId])
+      ).rows[0].stock;
+      assert.equal(stockAfter, 2);
+
+      const countsAfter = (
+        await pool.query(`
+          SELECT
+            (SELECT COUNT(*)::int FROM orders) AS orders_count,
+            (SELECT COUNT(*)::int FROM order_items) AS items_count,
+            (SELECT COUNT(*)::int FROM payments) AS payments_count
+        `)
+      ).rows[0];
+      assert.deepEqual(countsAfter, countsBefore);
+    } finally {
+      await pool.query('DELETE FROM products WHERE id = $1', [highValueId]);
+    }
+  });
+
+  it('GET /api/orders supports filtering and rejects invalid status filters', async () => {
+    const filtered = await request(app).get(
+      `/api/orders?userId=${submission.testUser.id}&status=cancelled`
+    );
+    assert.equal(filtered.status, 200);
+    assert.ok(Array.isArray(filtered.body));
+    for (const order of filtered.body) {
+      assert.equal(order.user.id, submission.testUser.id);
+      assert.equal(order.status, 'cancelled');
+    }
+
+    const badStatus = await request(app).get('/api/orders?status=shipped');
+    assert.equal(badStatus.status, 400);
+  });
+
+  it('enforces foreign-key, unique, and check constraints on orders and order_items', async () => {
+    // Foreign key violation (non-existent user)
+    await assert.rejects(
+      () =>
+        pool.query(
+          `INSERT INTO orders (user_id, status, total_amount)
+           VALUES (999999, 'pending', 10.00)`
+        ),
+      (err) => err.code === '23503'
+    );
+
+    // Invalid status check violation
+    await assert.rejects(
+      () =>
+        pool.query(
+          `INSERT INTO orders (user_id, status, total_amount)
+           VALUES ($1, 'invalid_status', 10.00)`,
+          [submission.testUser.id]
+        ),
+      (err) => err.code === '23514'
+    );
+
+    // Invalid quantity check violation
+    const orderId = createdOrderIds[0];
+    await assert.rejects(
+      () =>
+        pool.query(
+          `INSERT INTO order_items (order_id, product_id, quantity, price)
+           VALUES ($1, $2, 0, 10.00)`,
+          [orderId, submission.testProducts.inStockProductId]
+        ),
+      (err) => err.code === '23514'
+    );
+
+    // Duplicate (order_id, product_id) unique violation
+    await assert.rejects(
+      () =>
+        pool.query(
+          `INSERT INTO order_items (order_id, product_id, quantity, price)
+           VALUES ($1, $2, 1, 10.00)`,
+          [orderId, submission.testProducts.inStockProductId]
+        ),
+      (err) => err.code === '23505'
+    );
+  });
+
+  it('sanitizes unsafe x-correlation-id headers and rejects oversized payloads', async () => {
+    const res = await request(app)
+      .get('/health')
+      .set('x-correlation-id', 'bad id with spaces; DROP TABLE orders');
+    assert.equal(res.status, 200);
+    assert.match(res.headers['x-correlation-id'], /^[0-9a-f-]{36}$/);
+
+    const huge = await request(app)
+      .post('/api/orders')
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify({ userId: 1, items: [], padding: 'x'.repeat(1100000) }));
+    assert.equal(huge.status, 413);
+    assert.equal(huge.body.error, 'PAYLOAD_TOO_LARGE');
+  });
 });

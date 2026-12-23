@@ -186,4 +186,70 @@ describe('Concurrency & Race-Condition Safety (PostgreSQL integration)', () => {
     ).rows[0].stock;
     assert.equal(stockAfter, stockBefore - 1);
   });
+
+  it('handles simultaneous order creation and cancellation on overlapping products without deadlock', async () => {
+    await pool.query('UPDATE products SET stock = 10 WHERE id = ANY($1::int[])', [
+      [productAId, productBId],
+    ]);
+
+    // Seed two orders to cancel concurrently while new orders are being placed
+    const seedOrder1 = await request(app)
+      .post('/api/orders')
+      .send({
+        userId: 1,
+        items: [
+          { productId: productAId, quantity: 1 },
+          { productId: productBId, quantity: 1 },
+        ],
+      });
+    const seedOrder2 = await request(app)
+      .post('/api/orders')
+      .send({
+        userId: 2,
+        items: [
+          { productId: productBId, quantity: 1 },
+          { productId: productAId, quantity: 1 },
+        ],
+      });
+    assert.equal(seedOrder1.status, 201);
+    assert.equal(seedOrder2.status, 201);
+    createdOrderIds.push(seedOrder1.body.orderId, seedOrder2.body.orderId);
+
+    // Stock is now 8 each. Cancel 2 orders (+2 each) while creating 2 orders (-2 each) => final 8 each
+    const mixedOps = await Promise.all([
+      request(app).put(`/api/orders/${seedOrder1.body.orderId}/cancel`),
+      request(app)
+        .post('/api/orders')
+        .send({
+          userId: 1,
+          items: [
+            { productId: productBId, quantity: 1 },
+            { productId: productAId, quantity: 1 },
+          ],
+        }),
+      request(app).put(`/api/orders/${seedOrder2.body.orderId}/cancel`),
+      request(app)
+        .post('/api/orders')
+        .send({
+          userId: 2,
+          items: [
+            { productId: productAId, quantity: 1 },
+            { productId: productBId, quantity: 1 },
+          ],
+        }),
+    ]);
+
+    assert.equal(mixedOps[0].status, 200);
+    assert.equal(mixedOps[1].status, 201);
+    assert.equal(mixedOps[2].status, 200);
+    assert.equal(mixedOps[3].status, 201);
+    createdOrderIds.push(mixedOps[1].body.orderId, mixedOps[3].body.orderId);
+
+    const stocks = await pool.query(
+      'SELECT id, stock FROM products WHERE id = ANY($1::int[]) ORDER BY id ASC',
+      [[productAId, productBId]]
+    );
+    assert.equal(stocks.rows[0].stock, 8);
+    assert.equal(stocks.rows[1].stock, 8);
+  });
 });

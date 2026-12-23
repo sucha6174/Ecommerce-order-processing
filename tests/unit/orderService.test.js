@@ -280,6 +280,17 @@ describe('orderService (unit - mocked transaction harness)', () => {
     assert.equal(replay.orderId, first.orderId);
     assert.equal(state.products.get(1).stock, 4);
 
+    // Same user, different quantity -> 409 Conflict
+    await assert.rejects(
+      () =>
+        service.createOrder({
+          userId: 1,
+          items: [{ productId: 1, quantity: 2 }],
+          idempotencyKey: 'idem-001',
+        }),
+      ConflictError
+    );
+
     state.users.set(2, { id: 2, email: 'bob@example.com' });
     await assert.rejects(
       () =>

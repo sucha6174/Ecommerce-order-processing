@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import { orderService } from '../services/orderService.js';
 import {
   parsePositiveInt,
@@ -13,6 +14,7 @@ export async function createOrder(req, res, next) {
     const { userId, items } = validateCreateOrderBody(req.body);
     const idempotencyKey = validateIdempotencyKey(req.header('idempotency-key'));
     const simulatePaymentFailure =
+      env.payment.enableFailureSimulationHeader &&
       String(req.header('x-simulate-payment-failure') || '').toLowerCase() === 'true';
 
     const result = await orderService.createOrder({

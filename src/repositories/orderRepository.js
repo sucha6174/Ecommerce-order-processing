@@ -59,7 +59,8 @@ export const orderRepository = {
    * Fetches line items for an order sorted by product_id ASC (deterministic lock ordering).
    */
   async findItemsByOrderId(client, orderId) {
-    const { rows } = await client.query(
+    const executor = client ? client.query.bind(client) : query;
+    const { rows } = await executor(
       `SELECT id, order_id, product_id, quantity, price
        FROM order_items
        WHERE order_id = $1

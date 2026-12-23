@@ -2,6 +2,12 @@
 
 A production-oriented REST API for e-commerce order processing built with **Node.js**, **Express**, and **PostgreSQL**, designed around explicit **ACID transactions**, deterministic **row-level locking**, **database-level integrity constraints**, **idempotent operations**, and **containerized reproducibility**.
 
+## Project Demo
+
+> A 79-second `1280×720` H.264 walkthrough captured directly from the live Docker Compose stack and PostgreSQL 16 database. It demonstrates container startup and health checks, the seeded product catalog, atomic order creation with DB row snapshots, nested order retrieval, `Idempotency-Key` replay and payload-mismatch conflict (`409`), full transaction rollbacks (out-of-stock, partial multi-item, simulated payment decline), double-cancel idempotency, validation and correlated JSON logs, and the passing `41 / 41` automated test suite.
+>
+> **Upload Note:** To embed the playable video player directly in this README, edit `README.md` on GitHub and drag-and-drop `demo/ecommerce-order-processing-demo.mp4` right below this note — GitHub will automatically host the MP4 and replace it with an inline `<video>` player URL.
+
 ---
 
 ## Table of Contents

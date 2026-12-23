@@ -4,9 +4,11 @@ A production-oriented REST API for e-commerce order processing built with **Node
 
 ## Project Demo
 
-> A 79-second `1280×720` H.264 walkthrough captured directly from the live Docker Compose stack and PostgreSQL 16 database. It demonstrates container startup and health checks, the seeded product catalog, atomic order creation with DB row snapshots, nested order retrieval, `Idempotency-Key` replay and payload-mismatch conflict (`409`), full transaction rollbacks (out-of-stock, partial multi-item, simulated payment decline), double-cancel idempotency, validation and correlated JSON logs, and the passing `41 / 41` automated test suite.
+[![Watch E-commerce Order Processing API Demo](demo/demo-preview.gif)](demo/ecommerce-order-processing-demo.mp4)
+
+> **Full HD Walkthrough (79s · 1280×720 MP4):** Click the preview above or open [`demo/ecommerce-order-processing-demo.mp4`](demo/ecommerce-order-processing-demo.mp4) ([raw download](https://github.com/sucha6174/Ecommerce-order-processing/raw/main/demo/ecommerce-order-processing-demo.mp4)).
 >
-> **Upload Note:** To embed the playable video player directly in this README, edit `README.md` on GitHub and drag-and-drop `demo/ecommerce-order-processing-demo.mp4` right below this note — GitHub will automatically host the MP4 and replace it with an inline `<video>` player URL.
+> Captured directly from the live Docker Compose stack and PostgreSQL 16 database, demonstrating container startup and health checks, the seeded product catalog, atomic order creation with DB row snapshots, nested order retrieval, `Idempotency-Key` replay and payload-mismatch conflict (`409`), full transaction rollbacks (out-of-stock, partial multi-item, simulated payment decline), double-cancel idempotency, validation and correlated JSON logs, and the passing `41 / 41` automated test suite.
 
 ---
 

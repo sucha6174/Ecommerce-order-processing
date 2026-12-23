@@ -27,6 +27,3 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
-
-# Local demo video artifact (upload directly via GitHub README editor)
-demo/*.mp4
